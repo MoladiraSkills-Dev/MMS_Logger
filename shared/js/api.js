@@ -180,6 +180,9 @@ const google = {
               case "generateTimesheetsZip":
                 apiArgs = { email: args[0], startDate: args[1], endDate: args[2] };
                 break;
+              case "reverseGeocode":
+                apiArgs = { lat: args[0], lon: args[1] };
+                break;
               default:
                 apiArgs = typeof args[0] === "object" ? args[0] : { args };
                 break;
@@ -698,19 +701,21 @@ window.addEventListener("offline", () => {
 });
 
 /* ==========================================================================
-   CLIENT-SIDE REVERSE GEOCODING ENGINE
-   Fast, browser-native reverse geocoding with multi-tier redundancy and caching.
-   Bypasses server IP blocks and Cloudflare bot challenges.
+   SERVER-DELEGATED REVERSE GEOCODING CLIENT
+   Routes reverse geocoding through the Code.gs backend so third-party
+   location API keys never exist in client-side code or browser requests.
    ========================================================================== */
 
 const CLIENT_GEO_CACHE = {};
+const INFLIGHT_GEO_REQUESTS = {};
 
 /**
- * Resolves a street address for latitude and longitude coordinates with automatic multi-tier fallback.
- * Uses sessionStorage and memory caching to prevent redundant API queries.
+ * Resolves a physical street address for latitude and longitude coordinates
+ * via the secure Code.gs backend (`reverseGeocode`), with memory and
+ * sessionStorage caching plus in-flight request deduplication.
  */
 async function reverseGeocodeCoordinates(lat, lon) {
-  if (!lat || !lon) return "";
+  if (lat === undefined || lat === null || lon === undefined || lon === null) return "";
   const numLat = parseFloat(lat);
   const numLon = parseFloat(lon);
   if (isNaN(numLat) || isNaN(numLon) || (numLat === 0 && numLon === 0)) {
@@ -730,6 +735,10 @@ async function reverseGeocodeCoordinates(lat, lon) {
     }
   } catch (e) {}
 
+  if (INFLIGHT_GEO_REQUESTS[cacheKey]) {
+    return INFLIGHT_GEO_REQUESTS[cacheKey];
+  }
+
   const setCached = (addr) => {
     if (addr && !addr.includes("Unreachable") && !addr.startsWith("GPS Coordinates (")) {
       CLIENT_GEO_CACHE[cacheKey] = addr;
@@ -740,55 +749,20 @@ async function reverseGeocodeCoordinates(lat, lon) {
     return addr;
   };
 
-  // Tier 1: LocationIQ
-  try {
-    const key = "pk.1be07ee2080691339d8fc4f1712dbc95";
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
-    const res = await fetch(`https://us1.locationiq.com/v1/reverse?key=${key}&lat=${numLat}&lon=${numLon}&format=json`, { signal: controller.signal });
-    clearTimeout(timer);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.display_name) {
-        return setCached(data.display_name);
+  const requestPromise = (async () => {
+    try {
+      const res = await callApi("reverseGeocode", { lat: numLat, lon: numLon });
+      if (res && res.status === "success" && res.location) {
+        return setCached(res.location);
       }
+    } catch (e) {
+      console.warn("[MMS Geolocation] Backend reverse geocode request failed:", e.message || e);
+    } finally {
+      delete INFLIGHT_GEO_REQUESTS[cacheKey];
     }
-  } catch (e1) {}
+    return "";
+  })();
 
-  // Tier 2: BigDataCloud Reverse Geocode (free, high-speed, keyless, zero CORS issues)
-  try {
-    const controller2 = new AbortController();
-    const timer2 = setTimeout(() => controller2.abort(), 4500);
-    const res2 = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${numLat}&longitude=${numLon}&localityLanguage=en`, { signal: controller2.signal });
-    clearTimeout(timer2);
-    if (res2.ok) {
-      const data2 = await res2.json();
-      if (data2) {
-        const parts = [
-          data2.locality || data2.city,
-          data2.principalSubdivision,
-          data2.countryName
-        ].filter(Boolean);
-        if (parts.length > 0) {
-          return setCached(parts.join(", "));
-        }
-      }
-    }
-  } catch (e2) {}
-
-  // Tier 3: OpenStreetMap Nominatim
-  try {
-    const controller3 = new AbortController();
-    const timer3 = setTimeout(() => controller3.abort(), 4500);
-    const res3 = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${numLat}&lon=${numLon}&format=json`, { signal: controller3.signal });
-    clearTimeout(timer3);
-    if (res3.ok) {
-      const data3 = await res3.json();
-      if (data3 && data3.display_name) {
-        return setCached(data3.display_name);
-      }
-    }
-  } catch (e3) {}
-
-  return "";
+  INFLIGHT_GEO_REQUESTS[cacheKey] = requestPromise;
+  return requestPromise;
 }

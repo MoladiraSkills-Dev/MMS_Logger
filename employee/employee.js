@@ -399,13 +399,8 @@ async function handleClockAction(action) {
       CACHED_EMPLOYEE_LOCATION = { ...coords, timestamp: Date.now() };
     }
     
-    // 2. Transmit to backend with verified physical location
+    // 2. Transmit coordinates to Code.gs backend (resolves physical address server-side)
     showLoader(true, `Resolving physical location & recording ${action}...`);
-
-    let resolvedLoc = "";
-    try {
-      resolvedLoc = await reverseGeocodeCoordinates(coords.lat, coords.lon);
-    } catch (e) {}
 
     const res = await callApi("processActivityLog", {
       email: user.email,
@@ -413,8 +408,7 @@ async function handleClockAction(action) {
       lastName: user.lastName,
       action: action,
       lat: coords.lat,
-      lon: coords.lon,
-      resolvedLocation: resolvedLoc
+      lon: coords.lon
     });
 
     showLoader(false);

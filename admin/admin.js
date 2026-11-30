@@ -443,7 +443,8 @@ function queueSheetLocationSync(logId, actualAddress) {
 }
 
 /**
- * Scans all activity logs, resolves physical street addresses via client-side geocoding, and syncs them to the Google Sheet.
+ * Triggers server-side reverse geocoding in Code.gs for unresolved activity log addresses
+ * and refreshes the admin dashboard.
  */
 async function triggerReResolveLocations() {
   const btn = document.getElementById("btnReResolveLocations");
@@ -453,41 +454,15 @@ async function triggerReResolveLocations() {
     btn.innerHTML = `<span class="spinner" style="width:14px;height:14px;margin-right:6px;display:inline-block;vertical-align:middle;"></span> Resolving Addresses...`;
   }
 
-  showToast("Resolving physical street locations for all logs...", "info", "Address Resolution");
+  showToast("Resolving physical street locations on server...", "info", "Address Resolution");
 
   try {
-    const toResolve = CACHED_LOGS.filter(l => {
-      const hasCoords = (Number(l.lat) !== 0 || Number(l.lon) !== 0);
-      const isUnres = !l.location || 
-        l.location.includes("Unreachable") || 
-        l.location.includes("Limits Exceeded") || 
-        l.location.includes("Unknown/Unresolved") ||
-        l.location.startsWith("GPS Coordinates (");
-      return hasCoords && isUnres;
-    });
-
-    if (toResolve.length === 0) {
-      showToast("All activity log locations are already resolved!", "success", "Addresses Complete");
-      return;
-    }
-
-    const updates = [];
-    for (const log of toResolve) {
-      const actualAddress = await reverseGeocodeCoordinates(log.lat, log.lon);
-      if (actualAddress) {
-        log.location = actualAddress;
-        updates.push({ logId: log.id, locationName: actualAddress });
-      }
-    }
-
-    // Refresh current UI table view with actual names immediately
-    applyLogFilters();
-
-    if (updates.length > 0) {
-      const res = await callApi("batchUpdateLogLocations", { updates });
-      showToast(`Resolved and saved actual locations for ${updates.length} log entries!`, "success", "Locations Updated");
+    const res = await callApi("reResolveUnresolvedLocations");
+    if (res && res.status === "success") {
+      showToast(res.message || `Updated ${res.updatedCount || 0} log locations.`, "success", "Locations Updated");
+      await loadAdminDashboard(false);
     } else {
-      showToast("Addresses could not be reached via online map providers.", "warning", "Notice");
+      showToast((res && res.message) || "Addresses could not be resolved right now.", "warning", "Notice");
     }
   } catch (err) {
     showToast(err.message || "Failed to resolve addresses.", "danger", "Resolution Error");
@@ -1184,19 +1159,13 @@ async function handleAdminSelfClock(action) {
 
     showLoader(true, `Resolving physical location & transmitting Admin ${action}...`);
 
-    let resolvedLoc = "";
-    try {
-      resolvedLoc = await reverseGeocodeCoordinates(coords.lat, coords.lon);
-    } catch (e) {}
-
     const res = await callApi("processActivityLog", {
       email: user.email,
       firstName: user.firstName,
       lastName: user.lastName,
       action: action,
       lat: coords.lat,
-      lon: coords.lon,
-      resolvedLocation: resolvedLoc
+      lon: coords.lon
     });
 
     showLoader(false);
