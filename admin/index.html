@@ -8,7 +8,7 @@
     content="MolāDira Skills (MMS) Corporate Admin Operations Hub. Geolocation Shift Auditing, Timesheets, Leave & Device Approvals.">
   <title>MolāDira Skills - MMS Admin Operations Hub</title>
   <link rel="stylesheet" href="../shared/css/base.css?v=2.2">
-  <link rel="stylesheet" href="admin.css?v=2.2">
+  <link rel="stylesheet" href="admin.css?v=2.4">
 </head>
 
 <body>
@@ -153,7 +153,7 @@
       </button>
       <button type="button" id="tabBtnLeave" class="nav-tab-btn" onclick="switchAdminTab('leave')">
         <span>🌴</span> Leave Requests
-        <span id="tabBadgeLeave" class="tab-badge tab-badge-warning hidden">0</span>
+        <span id="tabBadgeLeave" class="tab-badge tab-badge-danger-circle hidden" aria-label="Pending leave applications">0</span>
       </button>
       <button type="button" id="tabBtnDevice" class="nav-tab-btn" onclick="switchAdminTab('device')">
         <span>📦</span> Device Checkouts
@@ -346,6 +346,13 @@
 
     <!-- TAB 5: LEAVE MANAGEMENT -->
     <section id="contentTabLeave" class="card hidden">
+      <div class="card-header mb-4">
+        <h2 class="card-title text-base">
+          <span>🌴</span> Employee Leave Applications
+        </h2>
+        <span id="leaveHeaderStatusBadge" class="badge badge-success">All Reviewed</span>
+      </div>
+
       <div class="filter-toolbar">
         <div class="filter-group">
           <label class="form-label mb-0" for="filterLeaveStatus">Application Status:</label>
@@ -467,7 +474,7 @@
 
           <div class="form-group">
             <label class="form-label" for="exportStaffSelect">Target Staff Member</label>
-            <select id="exportStaffSelect" class="form-control">
+            <select id="exportStaffSelect" class="form-control" onchange="renderClockInReportPreview()">
               <option value="ALL">All Employees (Batch ZIP Archive)</option>
             </select>
           </div>
@@ -486,12 +493,12 @@
 
           <div class="form-group">
             <label class="form-label" for="exportStartDate">First Week Start Date</label>
-            <input type="date" id="exportStartDate" class="form-control">
+            <input type="date" id="exportStartDate" class="form-control" onchange="renderClockInReportPreview()">
           </div>
 
           <div class="form-group">
             <label class="form-label" for="exportEndDate">Timesheet End Date</label>
-            <input type="date" id="exportEndDate" class="form-control">
+            <input type="date" id="exportEndDate" class="form-control" onchange="renderClockInReportPreview()">
           </div>
 
           <div class="flex flex-col gap-2 mt-4">
@@ -534,6 +541,95 @@
           </div>
         </div>
 
+      </div>
+
+      <!-- EMPLOYEE CLOCK-IN TIMES REPORT PANEL (DATES AS COLUMNS) -->
+      <div class="clockin-report-panel mt-6" id="clockInReportPanel">
+        <div class="clockin-report-header">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 class="card-title text-base mb-0">
+                <span>🕒</span> Employee Clock-In Times Report
+              </h2>
+              <span id="clockInReportCountBadge" class="badge badge-info">0 Employees &bull; 0 Clock-Ins</span>
+            </div>
+            <p class="text-xs text-muted mt-1">
+              Matrix overview of actual morning clock-in times per calendar date using the employee and date filters above (clock-out times excluded).
+            </p>
+          </div>
+
+          <div class="clockin-report-actions">
+            <div class="clockin-sort-group">
+              <label class="form-label mb-0 text-xs" for="clockInSortBy">Arrange / Sort By:</label>
+              <select id="clockInSortBy" class="form-control clockin-sort-select" onchange="renderClockInReportPreview()">
+                <option value="name_asc">Employee Name (A &rarr; Z)</option>
+                <option value="name_desc">Employee Name (Z &rarr; A)</option>
+                <option value="time_asc">Clock-In Time (Earliest First)</option>
+                <option value="time_desc">Clock-In Time (Latest First)</option>
+                <option value="date_asc">Date Columns (Oldest &rarr; Newest)</option>
+                <option value="date_desc">Date Columns (Newest &rarr; Oldest)</option>
+                <option value="late_first">Late Arrivals First</option>
+                <option value="ontime_first">On-Time Arrivals First</option>
+              </select>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+              <button type="button" class="btn btn-primary btn-sm" id="btnExportClockInPdf" onclick="triggerClockInReportExport('pdf')">
+                <span>📄</span> Clock-In PDF
+              </button>
+              <button type="button" class="btn btn-success btn-sm" id="btnExportClockInXlsx" onclick="triggerClockInReportExport('xlsx')">
+                <span>📊</span> Clock-In Excel
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI & Legend Bar -->
+        <div class="clockin-summary-bar" id="clockInSummaryBar">
+          <div class="clockin-mini-kpis">
+            <div class="clockin-mini-kpi">
+              <span class="clockin-mini-kpi-label">Employees</span>
+              <strong id="clockInKpiEmployees">0</strong>
+            </div>
+            <div class="clockin-mini-kpi">
+              <span class="clockin-mini-kpi-label">Total Clock-Ins</span>
+              <strong id="clockInKpiTotal" style="color: var(--mms-pink);">0</strong>
+            </div>
+            <div class="clockin-mini-kpi">
+              <span class="clockin-mini-kpi-label">On Time (&le; 08:00)</span>
+              <strong id="clockInKpiOnTime" style="color: var(--color-success);">0</strong>
+            </div>
+            <div class="clockin-mini-kpi">
+              <span class="clockin-mini-kpi-label">Late (&gt; 08:00)</span>
+              <strong id="clockInKpiLate" style="color: var(--color-danger);">0</strong>
+            </div>
+          </div>
+
+          <div class="clockin-legend">
+            <span class="clockin-legend-pill ontime"><span class="legend-dot"></span> On Time (&le; 08:00)</span>
+            <span class="clockin-legend-pill late"><span class="legend-dot"></span> Late (&gt; 08:00)</span>
+            <span class="clockin-legend-pill empty">-- No Clock-In</span>
+          </div>
+        </div>
+
+        <!-- Live Matrix Preview -->
+        <div class="table-responsive clockin-matrix-scroll">
+          <table class="table clockin-matrix-table" id="clockInPreviewTable">
+            <thead id="clockInPreviewHead">
+              <tr>
+                <th class="sticky-col-idx">#</th>
+                <th class="sticky-col-emp">Employee</th>
+                <th>Days</th>
+              </tr>
+            </thead>
+            <tbody id="clockInPreviewBody">
+              <tr>
+                <td colspan="3" class="table-empty">Select a date range to preview employee clock-in times...</td>
+              </tr>
+            </tbody>
+            <tfoot id="clockInPreviewFoot"></tfoot>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -964,7 +1060,7 @@
               </tr>
               <tr>
                 <td><strong>Clock-In Floor</strong></td>
-                <td colspan="2">&le; 08:00 &rarr; 08:00 | &gt; 08:00 &rarr; Rounded to nearest 5m (e.g. 08:07 &rarr; 08:05)</td>
+                <td colspan="2">&le; 08:00 &rarr; 08:00 | &gt; 08:00 &rarr; Actual Clock-In Time (HH:mm)</td>
               </tr>
               <tr>
                 <td><strong>Clock-Out Floor</strong></td>
@@ -1511,9 +1607,9 @@
     </div>
   </div>
 
-  <script src="../shared/js/api.js"></script>
-  <script src="../shared/js/leave_device.js"></script>
-  <script src="admin.js?v=2.3"></script>
+  <script src="../shared/js/api.js?v=2.4"></script>
+  <script src="../shared/js/leave_device.js?v=2.4"></script>
+  <script src="admin.js?v=2.4"></script>
 </body>
 
 </html>

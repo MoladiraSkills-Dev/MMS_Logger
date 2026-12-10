@@ -373,12 +373,112 @@
   grid-template-columns: 1fr;
   gap: 0.85rem;
   margin-bottom: 1.5rem;
+  align-items: start;
 }
 
 @media (min-width: 600px) {
   .secondary-actions-bar {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+
+.leave-action-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.btn-feature-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-feature-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.leave-inline-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.leave-inline-badge.status-pending {
+  background: var(--color-warning-bg);
+  color: #fbbf24;
+  border: 1px solid var(--color-warning-border);
+}
+
+.leave-inline-badge.status-approved {
+  background: var(--color-success-bg);
+  color: #34d399;
+  border: 1px solid var(--color-success-border);
+}
+
+.leave-inline-badge.status-declined {
+  background: var(--color-danger-bg);
+  color: #f87171;
+  border: 1px solid var(--color-danger-border);
+}
+
+.latest-leave-card {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid var(--border-muted);
+  border-left: 3px solid var(--mms-orange);
+  border-radius: var(--radius-md);
+  padding: 0.65rem 0.95rem;
+  font-size: 0.78rem;
+  transition: border-color var(--transition-fast);
+}
+
+.latest-leave-card.status-pending {
+  border-left-color: var(--color-warning);
+}
+
+.latest-leave-card.status-approved {
+  border-left-color: var(--color-success);
+}
+
+.latest-leave-card.status-declined {
+  border-left-color: var(--color-danger);
+}
+
+.latest-leave-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.latest-leave-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.latest-leave-type {
+  font-weight: 700;
+  color: var(--text-main);
+  font-size: 0.8rem;
+}
+
+.latest-leave-dates {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
 }
 
 .btn-feature {

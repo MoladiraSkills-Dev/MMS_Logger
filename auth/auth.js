@@ -175,7 +175,7 @@ async function handleLoginSubmit(event) {
     setButtonLoading(submitBtn, false);
 
     if (res.status === "success") {
-      saveSession(res.user, res.accountType);
+      saveSession(res.user, res.accountType, { latestLeave: res.latestLeave || null });
 
       showAlert("authAlert", `Welcome back, ${res.user.firstName}! Redirecting to ${res.accountType} portal...`, "success");
       showToast(`Signed in successfully as ${res.user.firstName} ${res.user.lastName}`, "success", "Authenticated");

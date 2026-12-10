@@ -132,6 +132,19 @@ async function handleLeaveSubmit(e, onSuccessCallback) {
 
     if (res.status === "success") {
       closeLeaveModal();
+      const latestLeave = res.latestLeave || {
+        type: leaveType,
+        startDate: startDate,
+        endDate: endDate,
+        status: "Pending",
+        submittedDate: new Date().toISOString().split("T")[0]
+      };
+      if (typeof updateSessionLatestLeave === "function") {
+        updateSessionLatestLeave(latestLeave);
+      }
+      if (typeof renderLatestLeaveStatus === "function") {
+        try { renderLatestLeaveStatus(latestLeave); } catch (e) {}
+      }
       showToast(res.message || "Your leave application has been submitted for approval.", "success", "Leave Application Submitted");
       if (typeof onSuccessCallback === "function") {
         onSuccessCallback();

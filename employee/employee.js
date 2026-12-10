@@ -51,6 +51,11 @@ document.addEventListener("DOMContentLoaded", () => {
   // Start live clock
   updateLiveClock("liveClockDisplay", "liveDateDisplay");
 
+  // Optimistic Cache Restoration: Render latest leave badge from session if available
+  if (CURRENT_SESSION.latestLeave) {
+    try { renderLatestLeaveStatus(CURRENT_SESSION.latestLeave); } catch (e) {}
+  }
+
   // Optimistic Cache Restoration: Check if employee has a cached shift recorded on this device today
   const cachedShift = getLocalCachedShift(user.email);
   if (cachedShift) {
@@ -122,7 +127,7 @@ async function loadEmployeeData() {
           shift = {
             clockIn: inLog.time,
             clockOut: outLog ? outLog.time : "--",
-            floorIn: inLog.time,
+            floorIn: calculateFloorClockInTime(inLog.time),
             floorOut: outLog ? outLog.time : "--",
             totalHours: outLog ? "Completed" : "In Progress",
             status: outLog ? "Completed" : "In Progress"
@@ -130,10 +135,23 @@ async function loadEmployeeData() {
         }
       }
 
+      if (shift && shift.clockIn && shift.clockIn !== "--" && shift.clockIn !== "N/A") {
+        shift.floorIn = calculateFloorClockInTime(shift.clockIn);
+      }
+
       CURRENT_TODAY_SHIFT = shift;
       if (shift) setLocalCachedShift(email, shift);
 
+      const latestLeave = res.latestLeave || ((res.leaveRequests && res.leaveRequests.length > 0) ? res.leaveRequests[0] : null);
+      if (typeof updateSessionLatestLeave === "function") {
+        updateSessionLatestLeave(latestLeave);
+      }
+      if (CURRENT_SESSION) {
+        CURRENT_SESSION.latestLeave = latestLeave;
+      }
+
       try { renderTodayShift(shift); } catch (e) { console.error("Error rendering today shift:", e); }
+      try { renderLatestLeaveStatus(latestLeave); } catch (e) { console.error("Error rendering latest leave status:", e); }
       try { renderMyLeaves(res.leaveRequests || []); } catch (e) { console.error("Error rendering leaves:", e); }
       try { renderMyDevices(res.deviceRequests || []); } catch (e) { console.error("Error rendering devices:", e); }
       try { updateTactileButtonStates(shift); } catch (e) { console.error("Error updating button states:", e); }
@@ -205,7 +223,8 @@ function updateTactileButtonStates(shift) {
       badgeIn.classList.remove("hidden");
       badgeIn.innerText = `✓ Clocked In at ${shift.clockIn}`;
     }
-    if (subIn) subIn.innerText = `Shift active since ${shift.floorIn || shift.clockIn}`;
+    const displayFloorIn = calculateFloorClockInTime(shift.clockIn) || shift.floorIn || shift.clockIn;
+    if (subIn) subIn.innerText = `Shift active since ${displayFloorIn}`;
 
     btnOut.disabled = false;
     btnOut.title = "Conclude your shift for today";
@@ -278,7 +297,7 @@ function renderTodayShift(shift) {
   }
 
   dispIn.innerText = shift.clockIn || "--:--";
-  dispFloorIn.innerText = shift.floorIn || "--:--";
+  dispFloorIn.innerText = calculateFloorClockInTime(shift.clockIn) || shift.floorIn || "--:--";
   dispOut.innerText = shift.clockOut || "--:--";
   dispNet.innerText = shift.totalHours ? `${shift.totalHours} hrs` : "--";
 
@@ -294,6 +313,68 @@ function renderTodayShift(shift) {
   }
 }
 
+
+function renderLatestLeaveStatus(latestLeave) {
+  const inlineBadge = document.getElementById("empLeaveInlineBadge");
+  const card = document.getElementById("empLatestLeaveCard");
+  const typeEl = document.getElementById("empLatestLeaveType");
+  const datesEl = document.getElementById("empLatestLeaveDates");
+  const statusEl = document.getElementById("empLatestLeaveStatus");
+
+  if (!latestLeave || !latestLeave.status) {
+    if (inlineBadge) inlineBadge.classList.add("hidden");
+    if (card) card.classList.add("hidden");
+    return;
+  }
+
+  const rawStatus = String(latestLeave.status).trim();
+  const normStatus = rawStatus.toLowerCase();
+
+  let inlineText = "Application Pending";
+  let statusClass = "status-pending";
+  let cardBadgeClass = "badge-warning";
+  let cardStatusText = rawStatus;
+
+  if (normStatus === "approved") {
+    inlineText = "Leave Approved";
+    statusClass = "status-approved";
+    cardBadgeClass = "badge-success";
+    cardStatusText = "Approved";
+  } else if (normStatus === "rejected" || normStatus === "declined") {
+    inlineText = "Application Declined";
+    statusClass = "status-declined";
+    cardBadgeClass = "badge-danger";
+    cardStatusText = "Declined";
+  } else {
+    inlineText = "Application Pending";
+    statusClass = "status-pending";
+    cardBadgeClass = "badge-warning";
+    cardStatusText = "Pending";
+  }
+
+  if (inlineBadge) {
+    inlineBadge.className = `leave-inline-badge ${statusClass}`;
+    inlineBadge.innerText = inlineText;
+    inlineBadge.classList.remove("hidden");
+  }
+
+  if (card) {
+    card.className = `latest-leave-card ${statusClass}`;
+    card.classList.remove("hidden");
+  }
+  if (typeEl) {
+    typeEl.innerText = `${latestLeave.type || "Leave"} Leave`;
+  }
+  if (datesEl) {
+    const start = latestLeave.startDate || "--";
+    const end = latestLeave.endDate || start;
+    datesEl.innerText = start === end ? start : `${start} → ${end}`;
+  }
+  if (statusEl) {
+    statusEl.className = `badge ${cardBadgeClass}`;
+    statusEl.innerText = cardStatusText;
+  }
+}
 
 function renderMyLeaves(leaves) {
   const tbody = document.getElementById("empLeavesBody");
@@ -432,7 +513,7 @@ async function handleClockAction(action) {
         CURRENT_TODAY_SHIFT = {
           clockIn: res.time,
           clockOut: "--",
-          floorIn: res.time,
+          floorIn: res.floorIn || calculateFloorClockInTime(res.time),
           floorOut: "--",
           totalHours: "In Progress",
           status: "In Progress"

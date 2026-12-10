@@ -150,6 +150,9 @@ const google = {
               case "getEmployeePortalData":
                 apiArgs = { email: args[0] };
                 break;
+              case "getTodayShiftStatus":
+                apiArgs = { email: args[0] };
+                break;
               case "getAdminDashboardData":
                 apiArgs = {};
                 break;
@@ -177,8 +180,14 @@ const google = {
               case "exportTimesheetData":
                 apiArgs = { email: args[0], startDate: args[1], endDate: args[2], format: args[3] };
                 break;
+              case "exportClockInReport":
+                apiArgs = { email: args[0], startDate: args[1], endDate: args[2], sortBy: args[3], format: args[4] };
+                break;
               case "generateTimesheetsZip":
                 apiArgs = { email: args[0], startDate: args[1], endDate: args[2] };
+                break;
+              case "resetMorningFloorClockInTimes":
+                apiArgs = {};
                 break;
               case "reverseGeocode":
                 apiArgs = { lat: args[0], lon: args[1] };
@@ -206,17 +215,52 @@ const google = {
   }
 };
 
+const backendMethods = [
+  "registerUser",
+  "loginUser",
+  "processActivityLog",
+  "getEmployeePortalData",
+  "getTodayShiftStatus",
+  "getAdminDashboardData",
+  "submitLeaveRequest",
+  "adminUpdateLeaveStatus",
+  "submitDeviceRequest",
+  "adminUpdateDeviceStatus",
+  "adminUpdateDailySummary",
+  "adminDeleteDailySummary",
+  "adminUpdateUser",
+  "exportTimesheetData",
+  "exportClockInReport",
+  "generateTimesheetsZip",
+  "resetClockOutFloorTimes",
+  "resetMorningFloorClockInTimes",
+  "extractExistingLogsToDailySummaries",
+  "setupDatabase",
+  "reResolveUnresolvedLocations",
+  "reverseGeocode",
+  "batchUpdateLogLocations",
+  "updateLogLocation"
+];
+
 /* ==========================================================================
    SESSION & AUTH STORAGE HELPERS
    ========================================================================== */
 
-function saveSession(user, accountType) {
+function saveSession(user, accountType, extraData = {}) {
   const sessionData = {
     user: user,
     accountType: accountType,
+    latestLeave: extraData && extraData.latestLeave !== undefined ? extraData.latestLeave : null,
     loginTimestamp: new Date().toISOString()
   };
   sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessionData));
+}
+
+function updateSessionLatestLeave(latestLeave) {
+  const session = getSession();
+  if (!session) return;
+  session.latestLeave = latestLeave || null;
+  sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
 }
 
 function getSession() {
@@ -659,8 +703,59 @@ async function getBrowserCoordinates(options = {}) {
 }
 
 /* ==========================================================================
-   DATE & TIME DISPLAY HELPERS
+   DATE & TIME DISPLAY & STANDARDIZED FLOOR CLOCK-IN HELPERS
    ========================================================================== */
+
+function parseTimeToMinutesClient(timeStr) {
+  if (!timeStr || timeStr === "--" || timeStr === "N/A") return null;
+  const cleanStr = String(timeStr).trim();
+  const upper = cleanStr.toUpperCase();
+  const isPM = upper.includes("PM");
+  const isAM = upper.includes("AM");
+  const matches = cleanStr.match(/\d+/g);
+  if (!matches || matches.length < 2) return null;
+  let hours = parseInt(matches[0], 10);
+  const minutes = parseInt(matches[1], 10);
+  const seconds = matches.length >= 3 ? parseInt(matches[2], 10) : 0;
+  if (isNaN(hours) || isNaN(minutes)) return null;
+  if (isPM && hours < 12) hours += 12;
+  if (isAM && hours === 12) hours = 0;
+  return (hours * 60) + minutes + (seconds / 60);
+}
+
+function formatTimeWithoutSecondsClient(timeStr) {
+  if (!timeStr || timeStr === "--" || timeStr === "N/A") return "--";
+  const cleanStr = String(timeStr).trim();
+  const upper = cleanStr.toUpperCase();
+  const isPM = upper.includes("PM");
+  const isAM = upper.includes("AM");
+  const matches = cleanStr.match(/\d+/g);
+  if (matches && matches.length >= 2) {
+    let hours = parseInt(matches[0], 10);
+    const minutes = parseInt(matches[1], 10);
+    if (!isNaN(hours) && !isNaN(minutes)) {
+      if (isPM && hours < 12) hours += 12;
+      if (isAM && hours === 12) hours = 0;
+      return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+    }
+  }
+  return cleanStr;
+}
+
+/**
+ * Standardized 08:00 AM Floor Clock-In Time Helper (Client-side mirror of Code.gs):
+ * - Early clock-ins (at or before 08:00 AM) -> "08:00"
+ * - Late clock-ins (past 08:00 AM) -> actual time in "HH:mm" (seconds removed)
+ */
+function calculateFloorClockInTime(timeStr) {
+  if (!timeStr || timeStr === "--" || timeStr === "N/A") return "--";
+  const mins = parseTimeToMinutesClient(timeStr);
+  if (mins === null) return formatTimeWithoutSecondsClient(timeStr);
+  if (Math.floor(mins) <= 480) {
+    return "08:00";
+  }
+  return formatTimeWithoutSecondsClient(timeStr);
+}
 
 function updateLiveClock(timeElementId, dateElementId) {
   const timeEl = document.getElementById(timeElementId);

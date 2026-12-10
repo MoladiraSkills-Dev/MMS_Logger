@@ -6,7 +6,7 @@
   <meta name="description" content="MolāDira Skills (MMS) Employee Attendance, Shift Logging, Leave Application, and Device Checkout Portal.">
   <title>MolāDira Skills - MMS Employee Attendance & Resource Portal</title>
   <link rel="stylesheet" href="../shared/css/base.css">
-  <link rel="stylesheet" href="employee.css">
+  <link rel="stylesheet" href="employee.css?v=2.4">
 </head>
 <body>
 
@@ -81,13 +81,29 @@
 
     <!-- Secondary Resource Actions: Request Leave & Checkout Device -->
     <section class="secondary-actions-bar" aria-label="Resource Actions">
-      <button type="button" class="btn-feature btn-feature-leave" id="btnOpenLeave" onclick="openLeaveModal()">
-        <div class="btn-feature-icon">📅</div>
-        <div>
-          <div class="btn-feature-title">Apply for Leave</div>
-          <div class="btn-feature-sub">Sick, Annual, Family & Special leave/Unpaid</div>
+      <div class="leave-action-column">
+        <button type="button" class="btn-feature btn-feature-leave" id="btnOpenLeave" onclick="openLeaveModal()">
+          <div class="btn-feature-icon">📅</div>
+          <div class="btn-feature-content">
+            <div class="btn-feature-title-row">
+              <div class="btn-feature-title">Request Leave</div>
+              <span id="empLeaveInlineBadge" class="leave-inline-badge hidden"></span>
+            </div>
+            <div class="btn-feature-sub">Sick, Annual, Family &amp; Special leave/Unpaid</div>
+          </div>
+        </button>
+
+        <!-- Compact Latest Leave Application Status Card -->
+        <div id="empLatestLeaveCard" class="latest-leave-card hidden" aria-live="polite">
+          <div class="latest-leave-card-row">
+            <div class="latest-leave-meta">
+              <span class="latest-leave-type" id="empLatestLeaveType">--</span>
+              <span class="latest-leave-dates" id="empLatestLeaveDates">--</span>
+            </div>
+            <span class="badge badge-warning" id="empLatestLeaveStatus">Pending</span>
+          </div>
         </div>
-      </button>
+      </div>
 
       <button type="button" class="btn-feature btn-feature-device" id="btnOpenDevice" onclick="openDeviceModal()">
         <div class="btn-feature-icon">💻</div>
@@ -322,8 +338,8 @@
           <ul class="text-xs space-y-2 text-muted" style="line-height: 1.6; list-style-type: disc; padding-left: 1.25rem;">
             <li><strong>Standard Weekdays (Mon - Fri):</strong> 08:00 AM – 17:00 PM (9 hours total).</li>
             <li><strong>Saturdays:</strong> 08:00 AM – 13:00 PM (5 hours total).</li>
-            <li><strong>Early Clock-In Floor:</strong> Clocking in before 08:00 AM is anchored to <strong>08:00 AM</strong>.</li>
-            <li><strong>5-Minute Rounding:</strong> Clocking in after 08:00 AM is dynamically rounded to the nearest 5 minutes (e.g. 08:07 &rarr; 08:05, 08:08 &rarr; 08:10).</li>
+            <li><strong>Early Clock-In Floor:</strong> Clocking in at or before 08:00 AM is anchored to <strong>08:00 AM</strong>.</li>
+            <li><strong>Late Clock-In Time:</strong> Clocking in past 08:00 AM stores and displays your exact clock-in time (<code>HH:mm</code>, seconds removed).</li>
             <li><strong>Automatic 1-Hour Lunch:</strong> Weekday shifts longer than 5 hours automatically deduct a 1-hour lunch break in accordance with the BCEA. Saturdays have zero lunch deduction.</li>
             <li><strong>Standard Overtime Lock:</strong> Overtime is locked to 0 for standard shifts. Any approved overtime or early departures are audited and verified by an Administrator.</li>
           </ul>
@@ -358,8 +374,8 @@
     </div>
   </div>
 
-  <script src="../shared/js/api.js"></script>
-  <script src="../shared/js/leave_device.js"></script>
-  <script src="employee.js?v=2.2"></script>
+  <script src="../shared/js/api.js?v=2.4"></script>
+  <script src="../shared/js/leave_device.js?v=2.4"></script>
+  <script src="employee.js?v=2.4"></script>
 </body>
 </html>

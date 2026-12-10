@@ -45,8 +45,12 @@ document.addEventListener("DOMContentLoaded", () => {
   if (filterDailyDate) filterDailyDate.value = todayStr;
   if (filterMonthlyMonth) filterMonthlyMonth.value = currentMonthStr;
 
-  // Set default export range to 'thisMonth'
+  // Set default export range to 'thisMonth', ensuring empty dates default to today
   setDatePreset("thisMonth");
+  const exportStartEl = document.getElementById("exportStartDate");
+  const exportEndEl = document.getElementById("exportEndDate");
+  if (exportStartEl && !exportStartEl.value) exportStartEl.value = todayStr;
+  if (exportEndEl && !exportEndEl.value) exportEndEl.value = todayStr;
 
   // Initialize Client Loggers Hub
   renderClientLoggers();
@@ -117,6 +121,10 @@ function setDatePreset(presetKey) {
       btn.classList.remove("active");
     }
   });
+
+  if (typeof renderClockInReportPreview === "function") {
+    try { renderClockInReportPreview(); } catch (e) {}
+  }
 }
 
 /* ==========================================================================
@@ -160,6 +168,7 @@ async function loadAdminDashboard(showToastFeedback = false) {
       try { applyLeaveFilters(); } catch (e) { console.error("Error rendering Leave Requests:", e); }
       try { applyDeviceFilters(); } catch (e) { console.error("Error rendering Device Checkouts:", e); }
       try { applyStaffFilters(); } catch (e) { console.error("Error rendering Employee Directory:", e); }
+      try { renderClockInReportPreview(); } catch (e) { console.error("Error rendering Clock-In Report Preview:", e); }
 
       if (showToastFeedback) {
         showToast("Admin telemetry synchronized with cloud database.", "success", "Refreshed");
@@ -201,16 +210,8 @@ function updateKpis(data) {
   document.getElementById("kpiOnLeave").innerText = onLeaveCount;
   document.getElementById("kpiPendingDevices").innerText = pendingDevices;
 
-  // Dynamic Badges on Navigation Tabs
-  const badgeLeave = document.getElementById("tabBadgeLeave");
-  if (badgeLeave) {
-    if (pendingLeaves > 0) {
-      badgeLeave.innerText = pendingLeaves;
-      badgeLeave.classList.remove("hidden");
-    } else {
-      badgeLeave.classList.add("hidden");
-    }
-  }
+  // Dynamic Badges on Navigation Tabs & Leave Card Header
+  updateLeaveNotificationBadges();
 
   const badgeDevice = document.getElementById("tabBadgeDevice");
   if (badgeDevice) {
@@ -219,6 +220,38 @@ function updateKpis(data) {
       badgeDevice.classList.remove("hidden");
     } else {
       badgeDevice.classList.add("hidden");
+    }
+  }
+}
+
+/**
+ * Recalculates and updates both the Leave tab red circular counter badge
+ * and the Employee Leave Applications card header status badge.
+ */
+function updateLeaveNotificationBadges() {
+  const pendingLeaves = Array.isArray(CACHED_LEAVES)
+    ? CACHED_LEAVES.filter(l => String(l.status || "").trim().toLowerCase() === "pending").length
+    : 0;
+
+  const badgeLeave = document.getElementById("tabBadgeLeave");
+  if (badgeLeave) {
+    if (pendingLeaves > 0) {
+      badgeLeave.innerText = pendingLeaves;
+      badgeLeave.classList.remove("hidden");
+    } else {
+      badgeLeave.innerText = "0";
+      badgeLeave.classList.add("hidden");
+    }
+  }
+
+  const headerBadge = document.getElementById("leaveHeaderStatusBadge");
+  if (headerBadge) {
+    if (pendingLeaves > 0) {
+      headerBadge.className = "badge badge-warning";
+      headerBadge.innerText = `${pendingLeaves} Pending`;
+    } else {
+      headerBadge.className = "badge badge-success";
+      headerBadge.innerText = "All Reviewed";
     }
   }
 }
@@ -284,6 +317,9 @@ function switchAdminTab(tabName) {
 
   if (tabName === 'loggers') {
     renderClientLoggers();
+  }
+  if (tabName === 'export') {
+    renderClockInReportPreview();
   }
 
   // Smooth scroll to the active content tab if user initiated navigation
@@ -679,6 +715,7 @@ function renderMonthlyTable(monthly) {
    ========================================================================== */
 
 function applyLeaveFilters() {
+  updateLeaveNotificationBadges();
   const statusVal = document.getElementById("filterLeaveStatus").value;
 
   let filtered = CACHED_LEAVES;
@@ -756,6 +793,10 @@ async function handleApproveLeave(reqId) {
     showLoader(false);
 
     if (res.status === "success") {
+      const targetLeave = CACHED_LEAVES.find(l => String(l.reqId) === String(reqId));
+      if (targetLeave) targetLeave.status = "Approved";
+      updateLeaveNotificationBadges();
+      applyLeaveFilters();
       showToast(res.message || "Leave application approved successfully.", "success", "Leave Approved");
       loadAdminDashboard();
     } else {
@@ -789,6 +830,10 @@ async function handleRejectLeave(reqId) {
     showLoader(false);
 
     if (res.status === "success") {
+      const targetLeave = CACHED_LEAVES.find(l => String(l.reqId) === String(reqId));
+      if (targetLeave) targetLeave.status = "Rejected";
+      updateLeaveNotificationBadges();
+      applyLeaveFilters();
       showToast("Leave request marked as Declined.", "info", "Leave Declined");
       loadAdminDashboard();
     } else {
@@ -1052,12 +1097,14 @@ function updateAdminTactileButtonStates() {
   const hasClockedOut = !!adminClockOutLog || (adminShift && adminShift.status === "Completed" && adminShift.clockOut && adminShift.clockOut !== "--");
 
   if (hasClockedOut) {
+    const actualIn = adminClockInLog ? adminClockInLog.time : (adminShift ? adminShift.clockIn : "");
     btnIn.disabled = true;
     btnIn.title = "Shift already completed today";
     if (badgeIn) {
       badgeIn.classList.remove("hidden");
-      badgeIn.innerText = "✓ Shift Completed";
+      badgeIn.innerText = actualIn ? `✓ Shift Completed (${actualIn})` : "✓ Shift Completed";
     }
+    if (subIn) subIn.innerText = "Shift finalized for today";
     btnOut.disabled = true;
     btnOut.title = "Shift already completed today";
     if (badgeOut) {
@@ -1070,12 +1117,15 @@ function updateAdminTactileButtonStates() {
       panelBadge.innerText = "Shift Completed";
     }
   } else if (hasClockedIn) {
+    const actualIn = adminClockInLog ? adminClockInLog.time : (adminShift ? adminShift.clockIn : "");
+    const floorInDisplay = calculateFloorClockInTime(actualIn) || (adminShift ? adminShift.floorIn : "") || actualIn;
     btnIn.disabled = true;
     btnIn.title = "Already clocked in today";
     if (badgeIn) {
       badgeIn.classList.remove("hidden");
-      badgeIn.innerText = `✓ Clocked In at ${adminClockInLog ? adminClockInLog.time : (adminShift ? adminShift.clockIn : "")}`;
+      badgeIn.innerText = `✓ Clocked In at ${actualIn}`;
     }
+    if (subIn) subIn.innerText = `Shift active since ${floorInDisplay}`;
     btnOut.disabled = false;
     btnOut.title = "Conclude your admin shift";
     if (badgeOut) badgeOut.classList.add("hidden");
@@ -1584,6 +1634,473 @@ function downloadBase64File(base64Data, filename, mimeType) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(link.href);
+}
+
+/* ==========================================================================
+   EMPLOYEE CLOCK-IN TIMES REPORT (LIVE PREVIEW MATRIX, SORTING & EXPORTS)
+   Dates as Columns — Clock-In Times Only (No Clock-Out Times)
+   ========================================================================== */
+
+function getLocalTodayIso() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function normalizeDateIsoClient(val) {
+  if (!val) return "";
+  let s = String(val).trim();
+  if (s.includes("T")) s = s.split("T")[0].trim();
+  if (s.includes(" ")) s = s.split(" ")[0].trim();
+
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(s)) {
+    const p = s.split("-");
+    return `${p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`;
+  }
+  if (/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(s)) {
+    const p = s.split("/");
+    return `${p[0]}-${p[1].padStart(2, "0")}-${p[2].padStart(2, "0")}`;
+  }
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(s)) {
+    const p = s.split("/");
+    return `${p[2]}-${p[1].padStart(2, "0")}-${p[0].padStart(2, "0")}`;
+  }
+  if (/^\d{1,2}-\d{1,2}-\d{4}$/.test(s)) {
+    const p = s.split("-");
+    return `${p[2]}-${p[1].padStart(2, "0")}-${p[0].padStart(2, "0")}`;
+  }
+
+  const d = new Date(val);
+  if (!isNaN(d.getTime())) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  return s;
+}
+
+function formatDateHeaderParts(isoDate) {
+  const parts = isoDate.split("-").map(Number);
+  const dt = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const dd = String(dt.getDate()).padStart(2, "0");
+  const mmm = months[dt.getMonth()];
+  const ddd = days[dt.getDay()];
+  return {
+    iso: isoDate,
+    shortLabel: `${dd} ${mmm}`,
+    dayShort: ddd,
+    label: `${dd} ${mmm} (${ddd})`
+  };
+}
+
+function formatLateDuration(lateMins) {
+  if (!lateMins || lateMins <= 0) return "On Time";
+  const hrs = Math.floor(lateMins / 60);
+  const mins = Math.round(lateMins % 60);
+  if (hrs === 0) return `Late by ${mins} min${mins === 1 ? "" : "s"}`;
+  if (mins === 0) return `Late by ${hrs} hr${hrs === 1 ? "" : "s"}`;
+  return `Late by ${hrs} hr${hrs === 1 ? "" : "s"} ${mins} min${mins === 1 ? "" : "s"}`;
+}
+
+function buildClockInPreviewMatrix() {
+  const staffSelect = document.getElementById("exportStaffSelect");
+  const startInput = document.getElementById("exportStartDate");
+  const endInput = document.getElementById("exportEndDate");
+  const sortSelect = document.getElementById("clockInSortBy");
+
+  const todayIso = getLocalTodayIso();
+  if (startInput && !startInput.value) startInput.value = todayIso;
+  if (endInput && !endInput.value) endInput.value = todayIso;
+
+  let startIso = normalizeDateIsoClient(startInput ? startInput.value : "") || todayIso;
+  let endIso = normalizeDateIsoClient(endInput ? endInput.value : "") || todayIso;
+  if (startIso > endIso) {
+    return { invalidRange: true, startDate: startIso, endDate: endIso };
+  }
+
+  const targetScope = (!staffSelect || !staffSelect.value || staffSelect.value === "ALL")
+    ? "ALL"
+    : staffSelect.value.trim().toLowerCase();
+  const sortBy = sortSelect ? sortSelect.value : "name_asc";
+
+  // Build calendar dates list
+  const dates = [];
+  const dateSet = new Set();
+  const sParts = startIso.split("-").map(Number);
+  const eParts = endIso.split("-").map(Number);
+  const cur = new Date(sParts[0], sParts[1] - 1, sParts[2], 12, 0, 0);
+  const endLim = new Date(eParts[0], eParts[1] - 1, eParts[2], 12, 0, 0);
+
+  let guard = 0;
+  while (cur <= endLim && guard < 366) {
+    const iso = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, "0")}-${String(cur.getDate()).padStart(2, "0")}`;
+    dates.push(formatDateHeaderParts(iso));
+    dateSet.add(iso);
+    cur.setDate(cur.getDate() + 1);
+    guard++;
+  }
+
+  if (sortBy === "date_desc") {
+    dates.reverse();
+  }
+
+  // Employee directory from CACHED_STAFF
+  const employeeDir = {};
+  (CACHED_STAFF || []).forEach(u => {
+    const em = String(u.email || "").trim().toLowerCase();
+    if (!em) return;
+    employeeDir[em] = {
+      email: em,
+      firstName: u.firstName || "",
+      lastName: u.lastName || "",
+      fullName: `${u.firstName || ""} ${u.lastName || ""}`.trim() || em
+    };
+  });
+
+  // Merge Clock-In records from CACHED_LOGS and CACHED_DAILY (deduplicated per email + date, clock-out excluded)
+  const mergedMap = {};
+
+  (CACHED_LOGS || []).forEach(l => {
+    if (String(l.action || "").trim() !== "Clock In") return;
+    const em = String(l.email || "").trim().toLowerCase();
+    const dt = normalizeDateIsoClient(l.date);
+    const tm = String(l.time || "").trim();
+    if (!em || !dt || !dateSet.has(dt) || !tm || tm === "--" || tm === "N/A") return;
+    if (targetScope !== "ALL" && em !== targetScope) return;
+
+    if (!employeeDir[em]) {
+      employeeDir[em] = {
+        email: em,
+        firstName: l.firstName || "",
+        lastName: l.lastName || "",
+        fullName: `${l.firstName || ""} ${l.lastName || ""}`.trim() || em
+      };
+    }
+
+    const editedBy = String(l.editedBy || "").trim();
+    const locName = String(l.location || "").trim();
+    const isAdminEdited = editedBy !== "" && editedBy !== "System Automation" && editedBy !== "System Automation Failsafe";
+    const isAutoAnchor = locName.includes("Auto Shift Start Anchor") || editedBy === "System Automation Failsafe";
+
+    const key = `${em}|${dt}`;
+    const existing = mergedMap[key];
+    if (!existing || isAdminEdited || (existing.isAutoAnchor && !isAutoAnchor)) {
+      mergedMap[key] = { time: tm, isAdminEdited, isAutoAnchor };
+    }
+  });
+
+  (CACHED_DAILY || []).forEach(s => {
+    const em = String(s.email || "").trim().toLowerCase();
+    const dt = normalizeDateIsoClient(s.date);
+    const tm = String(s.clockIn || "").trim();
+    if (!em || !dt || !dateSet.has(dt) || !tm || tm === "--" || tm === "N/A") return;
+    if (targetScope !== "ALL" && em !== targetScope) return;
+
+    if (!employeeDir[em]) {
+      employeeDir[em] = {
+        email: em,
+        firstName: s.firstName || "",
+        lastName: s.lastName || "",
+        fullName: `${s.firstName || ""} ${s.lastName || ""}`.trim() || em
+      };
+    }
+
+    const key = `${em}|${dt}`;
+    const existing = mergedMap[key];
+    if (!existing || existing.isAutoAnchor || formatTimeWithoutSecondsClient(existing.time) !== formatTimeWithoutSecondsClient(tm)) {
+      mergedMap[key] = { time: tm, isAdminEdited: existing ? existing.isAdminEdited : false, isAutoAnchor: false };
+    }
+  });
+
+  let targetEmails = [];
+  if (targetScope === "ALL") {
+    targetEmails = Object.keys(employeeDir);
+  } else {
+    if (!employeeDir[targetScope]) {
+      employeeDir[targetScope] = { email: targetScope, firstName: "", lastName: "", fullName: targetScope };
+    }
+    targetEmails = [targetScope];
+  }
+
+  const dailyTotals = {};
+  dates.forEach(d => { dailyTotals[d.iso] = 0; });
+
+  let totalClockIns = 0;
+  let totalOnTime = 0;
+  let totalLate = 0;
+
+  const rows = targetEmails.map(em => {
+    const emp = employeeDir[em];
+    const cells = {};
+    let daysClockedIn = 0;
+    let onTimeCount = 0;
+    let lateCount = 0;
+    let minsSum = 0;
+
+    dates.forEach(d => {
+      const rec = mergedMap[`${em}|${d.iso}`];
+      if (rec && rec.time) {
+        const rawMins = parseTimeToMinutesClient(rec.time);
+        const wholeMins = rawMins !== null ? Math.floor(rawMins) : null;
+        const displayTime = formatTimeWithoutSecondsClient(rec.time);
+        const floorTime = calculateFloorClockInTime(rec.time);
+        const isLate = wholeMins !== null && wholeMins > 480;
+        const lateMins = isLate ? (wholeMins - 480) : 0;
+
+        cells[d.iso] = {
+          rawTime: rec.time,
+          displayTime,
+          floorTime,
+          mins: wholeMins,
+          isLate,
+          lateMins
+        };
+
+        daysClockedIn++;
+        dailyTotals[d.iso]++;
+        totalClockIns++;
+
+        if (isLate) {
+          lateCount++;
+          totalLate++;
+        } else {
+          onTimeCount++;
+          totalOnTime++;
+        }
+
+        if (wholeMins !== null) {
+          minsSum += wholeMins;
+        }
+      }
+    });
+
+    return {
+      email: emp.email,
+      fullName: emp.fullName,
+      cells,
+      daysClockedIn,
+      onTimeCount,
+      lateCount,
+      avgMins: daysClockedIn > 0 ? (minsSum / daysClockedIn) : null
+    };
+  });
+
+  const cmpNameAsc = (a, b) => a.fullName.localeCompare(b.fullName);
+  rows.sort((a, b) => {
+    switch (sortBy) {
+      case "name_desc":
+        return b.fullName.localeCompare(a.fullName);
+      case "time_asc": {
+        const av = a.avgMins === null ? Number.MAX_SAFE_INTEGER : a.avgMins;
+        const bv = b.avgMins === null ? Number.MAX_SAFE_INTEGER : b.avgMins;
+        return av !== bv ? av - bv : cmpNameAsc(a, b);
+      }
+      case "time_desc": {
+        const av = a.avgMins === null ? -1 : a.avgMins;
+        const bv = b.avgMins === null ? -1 : b.avgMins;
+        return av !== bv ? bv - av : cmpNameAsc(a, b);
+      }
+      case "late_first": {
+        if (b.lateCount !== a.lateCount) return b.lateCount - a.lateCount;
+        const av = a.avgMins === null ? -1 : a.avgMins;
+        const bv = b.avgMins === null ? -1 : b.avgMins;
+        return av !== bv ? bv - av : cmpNameAsc(a, b);
+      }
+      case "ontime_first": {
+        if (b.onTimeCount !== a.onTimeCount) return b.onTimeCount - a.onTimeCount;
+        const av = a.avgMins === null ? Number.MAX_SAFE_INTEGER : a.avgMins;
+        const bv = b.avgMins === null ? Number.MAX_SAFE_INTEGER : b.avgMins;
+        return av !== bv ? av - bv : cmpNameAsc(a, b);
+      }
+      case "date_asc":
+      case "date_desc":
+      case "name_asc":
+      default:
+        return cmpNameAsc(a, b);
+    }
+  });
+
+  return {
+    invalidRange: false,
+    startDate: startIso,
+    endDate: endIso,
+    sortBy,
+    dates,
+    rows,
+    dailyTotals,
+    totalDays: dates.length,
+    employeesListed: rows.length,
+    totalClockIns,
+    totalOnTime,
+    totalLate
+  };
+}
+
+function toggleClockInHeaderSort(columnType) {
+  const sortSelect = document.getElementById("clockInSortBy");
+  if (!sortSelect) return;
+
+  if (columnType === "employee") {
+    sortSelect.value = sortSelect.value === "name_asc" ? "name_desc" : "name_asc";
+  } else if (columnType === "date") {
+    sortSelect.value = sortSelect.value === "date_desc" ? "date_asc" : "date_desc";
+  }
+  renderClockInReportPreview();
+}
+
+function renderClockInReportPreview() {
+  const headEl = document.getElementById("clockInPreviewHead");
+  const bodyEl = document.getElementById("clockInPreviewBody");
+  const footEl = document.getElementById("clockInPreviewFoot");
+  const countBadge = document.getElementById("clockInReportCountBadge");
+  const kpiEmp = document.getElementById("clockInKpiEmployees");
+  const kpiTotal = document.getElementById("clockInKpiTotal");
+  const kpiOnTime = document.getElementById("clockInKpiOnTime");
+  const kpiLate = document.getElementById("clockInKpiLate");
+
+  if (!headEl || !bodyEl || !footEl) return;
+
+  const matrix = buildClockInPreviewMatrix();
+
+  if (matrix.invalidRange) {
+    if (countBadge) countBadge.innerText = "Invalid Date Range";
+    if (kpiEmp) kpiEmp.innerText = "0";
+    if (kpiTotal) kpiTotal.innerText = "0";
+    if (kpiOnTime) kpiOnTime.innerText = "0";
+    if (kpiLate) kpiLate.innerText = "0";
+    headEl.innerHTML = `<tr><th class="sticky-col-idx">#</th><th class="sticky-col-emp">Employee</th><th>Days</th></tr>`;
+    bodyEl.innerHTML = `<tr><td colspan="3" class="table-empty" style="color: var(--color-danger);">Start Date (${escapeHtml(matrix.startDate)}) cannot be after End Date (${escapeHtml(matrix.endDate)}).</td></tr>`;
+    footEl.innerHTML = "";
+    return;
+  }
+
+  if (countBadge) {
+    countBadge.innerText = `${matrix.employeesListed} Employee${matrix.employeesListed === 1 ? "" : "s"} • ${matrix.totalClockIns} Clock-In${matrix.totalClockIns === 1 ? "" : "s"}`;
+  }
+  if (kpiEmp) kpiEmp.innerText = matrix.employeesListed;
+  if (kpiTotal) kpiTotal.innerText = matrix.totalClockIns;
+  if (kpiOnTime) kpiOnTime.innerText = matrix.totalOnTime;
+  if (kpiLate) kpiLate.innerText = matrix.totalLate;
+
+  const empArrow = matrix.sortBy === "name_desc" ? "▼" : (matrix.sortBy === "name_asc" ? "▲" : "⇅");
+  const dateArrow = matrix.sortBy === "date_desc" ? "←" : "→";
+
+  // Build Header Row
+  let dateHeaders = matrix.dates.map(d => `
+    <th class="sortable-col" onclick="toggleClockInHeaderSort('date')" title="Click to toggle Date column order (Oldest ↔ Newest)">
+      <div>${escapeHtml(d.shortLabel)} <span class="sort-arrow">${dateArrow}</span></div>
+      <div class="text-xs text-dim" style="font-weight:500;">(${escapeHtml(d.dayShort)})</div>
+    </th>
+  `).join("");
+
+  headEl.innerHTML = `
+    <tr>
+      <th class="sticky-col-idx">#</th>
+      <th class="sticky-col-emp sortable-col" onclick="toggleClockInHeaderSort('employee')" title="Click to toggle Employee Name sort (A → Z / Z → A)">
+        Employee <span class="sort-arrow">${empArrow}</span>
+      </th>
+      ${dateHeaders}
+      <th>Days</th>
+    </tr>
+  `;
+
+  // Build Body Rows
+  if (matrix.rows.length === 0) {
+    bodyEl.innerHTML = `<tr><td colspan="${matrix.dates.length + 3}" class="table-empty">No employees or clock-in records found for the selected filter criteria.</td></tr>`;
+  } else {
+    bodyEl.innerHTML = matrix.rows.map((row, idx) => {
+      const cellsHtml = matrix.dates.map(d => {
+        const cell = row.cells[d.iso];
+        if (!cell) {
+          return `<td class="clockin-cell clockin-cell-empty" title="${escapeHtml(d.label)} • No clock-in recorded">--</td>`;
+        }
+        const statusLabel = cell.isLate ? formatLateDuration(cell.lateMins) : "On Time";
+        const tooltip = `${d.label} | Actual: ${cell.rawTime} | Floor: ${cell.floorTime} | ${statusLabel}`;
+        const cellClass = cell.isLate ? "clockin-cell clockin-cell-late" : "clockin-cell clockin-cell-ontime";
+        return `<td class="${cellClass}" title="${escapeHtml(tooltip)}">${escapeHtml(cell.displayTime)}</td>`;
+      }).join("");
+
+      return `
+        <tr>
+          <td class="sticky-col-idx">${idx + 1}</td>
+          <td class="sticky-col-emp">
+            <div class="font-bold text-main">${escapeHtml(row.fullName)}</div>
+            <div class="text-xs text-dim font-mono">${escapeHtml(row.email)}</div>
+          </td>
+          ${cellsHtml}
+          <td class="clockin-cell-days">${row.daysClockedIn} / ${matrix.totalDays}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  // Build Footer Row (Daily Clock-In Totals)
+  const footerDateTotals = matrix.dates.map(d => `
+    <td title="Total clock-ins on ${escapeHtml(d.label)}">${matrix.dailyTotals[d.iso] || 0}</td>
+  `).join("");
+
+  footEl.innerHTML = `
+    <tr>
+      <td colspan="2" class="sticky-footer-label">Daily Clock-In Totals</td>
+      ${footerDateTotals}
+      <td title="Grand Total Clock-Ins">${matrix.totalClockIns}</td>
+    </tr>
+  `;
+}
+
+async function triggerClockInReportExport(format) {
+  const staffSelect = document.getElementById("exportStaffSelect");
+  const startInput = document.getElementById("exportStartDate");
+  const endInput = document.getElementById("exportEndDate");
+  const sortSelect = document.getElementById("clockInSortBy");
+
+  const todayIso = getLocalTodayIso();
+  const staffEmail = staffSelect ? staffSelect.value : "ALL";
+  const startDate = (startInput && startInput.value) ? startInput.value : todayIso;
+  const endDate = (endInput && endInput.value) ? endInput.value : todayIso;
+  const sortBy = sortSelect ? sortSelect.value : "name_asc";
+
+  if (startInput && !startInput.value) startInput.value = startDate;
+  if (endInput && !endInput.value) endInput.value = endDate;
+
+  if (new Date(startDate) > new Date(endDate)) {
+    showToast("Start Date cannot be after End Date.", "danger", "Invalid Date Range");
+    return;
+  }
+
+  const isXlsx = format === "xlsx";
+  const btn = document.getElementById(isXlsx ? "btnExportClockInXlsx" : "btnExportClockInPdf");
+  const formatLabel = isXlsx ? "Excel (.xlsx)" : "PDF";
+
+  setButtonLoading(btn, true, isXlsx ? "Building Excel..." : "Generating PDF...");
+  showLoader(true, `Compiling Employee Clock-In Times Report in ${formatLabel} format...`);
+
+  try {
+    const res = await callApi("exportClockInReport", {
+      email: staffEmail,
+      startDate: startDate,
+      endDate: endDate,
+      sortBy: sortBy,
+      format: format
+    });
+
+    setButtonLoading(btn, false);
+    showLoader(false);
+
+    if (res && res.status === "success" && res.base64) {
+      const defaultName = `Moladira_ClockIn_Report_${startDate}_to_${endDate}.${isXlsx ? "xlsx" : "pdf"}`;
+      const defaultMime = isXlsx
+        ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        : "application/pdf";
+      downloadBase64File(res.base64, res.filename || defaultName, res.mimeType || defaultMime);
+      showToast(`Clock-In Times Report (${formatLabel}) downloaded successfully.`, "success", "Report Exported");
+    } else {
+      showToast("Clock-In Report Failed: " + ((res && res.message) || "Unknown server response"), "danger", "Export Error");
+    }
+  } catch (err) {
+    setButtonLoading(btn, false);
+    showLoader(false);
+    showToast("Clock-In Report Server Error: " + err.message, "danger", "Export Failed");
+  }
 }
 
 function escapeHtml(text) {
