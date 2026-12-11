@@ -1701,6 +1701,31 @@ function formatLateDuration(lateMins) {
   return `Late by ${hrs} hr${hrs === 1 ? "" : "s"} ${mins} min${mins === 1 ? "" : "s"}`;
 }
 
+function getLeaveDisplayInfoClient(leaveType) {
+  const raw = String(leaveType || "").trim();
+  const low = raw.toLowerCase();
+  if (low === "sick" || low.includes("sick")) {
+    return { code: "SL", shortType: "Sick", fullLabel: "Sick Leave (SL)" };
+  }
+  if (low === "annual" || low.includes("annual")) {
+    return { code: "AL", shortType: "Annual", fullLabel: "Annual Leave (AL)" };
+  }
+  if (low.includes("family")) {
+    return { code: "FL", shortType: "Family", fullLabel: "Family Responsibility Leave (FL)" };
+  }
+  if (low.includes("study")) {
+    return { code: "STL", shortType: "Study", fullLabel: "Study Leave" };
+  }
+  if (low.includes("maternity") || low.includes("paternity") || low.includes("parental")) {
+    return { code: "PL", shortType: "Parental", fullLabel: "Parental Leave" };
+  }
+  if (low.includes("unpaid")) {
+    return { code: "UL", shortType: "Unpaid", fullLabel: "Unpaid Leave (UL)" };
+  }
+  const clean = raw || "Other";
+  return { code: "LV", shortType: clean, fullLabel: `${clean} Leave` };
+}
+
 function buildClockInPreviewMatrix() {
   const staffSelect = document.getElementById("exportStaffSelect");
   const startInput = document.getElementById("exportStartDate");
@@ -1811,6 +1836,51 @@ function buildClockInPreviewMatrix() {
     }
   });
 
+  // Merge Approved Leaves from CACHED_LEAVES for the selected date range
+  const leaveMap = {};
+  (CACHED_LEAVES || []).forEach(lv => {
+    if (String(lv.status || "").trim().toLowerCase() !== "approved") return;
+    const em = String(lv.email || "").trim().toLowerCase();
+    if (!em) return;
+    if (targetScope !== "ALL" && em !== targetScope) return;
+
+    const lStart = normalizeDateIsoClient(lv.startDate);
+    const lEnd = normalizeDateIsoClient(lv.endDate) || lStart;
+    if (!lStart || !lEnd || lEnd < startIso || lStart > endIso) return;
+
+    if (!employeeDir[em]) {
+      employeeDir[em] = {
+        email: em,
+        firstName: lv.firstName || "",
+        lastName: lv.lastName || "",
+        fullName: `${lv.firstName || ""} ${lv.lastName || ""}`.trim() || em
+      };
+    }
+
+    const lTypeRaw = String(lv.type || "").trim();
+    const info = getLeaveDisplayInfoClient(lTypeRaw);
+    const lsP = lStart.split("-").map(Number);
+    const leP = lEnd.split("-").map(Number);
+    const lCur = new Date(lsP[0], lsP[1] - 1, lsP[2], 12, 0, 0);
+    const lLim = new Date(leP[0], leP[1] - 1, leP[2], 12, 0, 0);
+    let lGuard = 0;
+    while (lCur <= lLim && lGuard < 366) {
+      const lIso = `${lCur.getFullYear()}-${String(lCur.getMonth() + 1).padStart(2, "0")}-${String(lCur.getDate()).padStart(2, "0")}`;
+      if (dateSet.has(lIso)) {
+        leaveMap[`${em}|${lIso}`] = {
+          type: lTypeRaw,
+          code: info.code,
+          shortType: info.shortType,
+          fullLabel: info.fullLabel,
+          startDate: lStart,
+          endDate: lEnd
+        };
+      }
+      lCur.setDate(lCur.getDate() + 1);
+      lGuard++;
+    }
+  });
+
   let targetEmails = [];
   if (targetScope === "ALL") {
     targetEmails = Object.keys(employeeDir);
@@ -1822,11 +1892,16 @@ function buildClockInPreviewMatrix() {
   }
 
   const dailyTotals = {};
-  dates.forEach(d => { dailyTotals[d.iso] = 0; });
+  const dailyLeaves = {};
+  dates.forEach(d => {
+    dailyTotals[d.iso] = 0;
+    dailyLeaves[d.iso] = 0;
+  });
 
   let totalClockIns = 0;
   let totalOnTime = 0;
   let totalLate = 0;
+  let totalLeaveDays = 0;
 
   const rows = targetEmails.map(em => {
     const emp = employeeDir[em];
@@ -1834,10 +1909,21 @@ function buildClockInPreviewMatrix() {
     let daysClockedIn = 0;
     let onTimeCount = 0;
     let lateCount = 0;
+    let leaveDays = 0;
+    const leaveTypeCounts = {};
     let minsSum = 0;
 
     dates.forEach(d => {
       const rec = mergedMap[`${em}|${d.iso}`];
+      const lv = leaveMap[`${em}|${d.iso}`] || null;
+
+      if (lv) {
+        leaveDays++;
+        dailyLeaves[d.iso]++;
+        totalLeaveDays++;
+        leaveTypeCounts[lv.shortType] = (leaveTypeCounts[lv.shortType] || 0) + 1;
+      }
+
       if (rec && rec.time) {
         const rawMins = parseTimeToMinutesClient(rec.time);
         const wholeMins = rawMins !== null ? Math.floor(rawMins) : null;
@@ -1847,12 +1933,14 @@ function buildClockInPreviewMatrix() {
         const lateMins = isLate ? (wholeMins - 480) : 0;
 
         cells[d.iso] = {
+          hasClockIn: true,
           rawTime: rec.time,
           displayTime,
           floorTime,
           mins: wholeMins,
           isLate,
-          lateMins
+          lateMins,
+          leave: lv
         };
 
         daysClockedIn++;
@@ -1870,8 +1958,17 @@ function buildClockInPreviewMatrix() {
         if (wholeMins !== null) {
           minsSum += wholeMins;
         }
+      } else if (lv) {
+        cells[d.iso] = {
+          hasClockIn: false,
+          leave: lv
+        };
       }
     });
+
+    const leaveSummaryText = Object.keys(leaveTypeCounts)
+      .map(t => `${leaveTypeCounts[t]} ${t}`)
+      .join(", ");
 
     return {
       email: emp.email,
@@ -1880,6 +1977,8 @@ function buildClockInPreviewMatrix() {
       daysClockedIn,
       onTimeCount,
       lateCount,
+      leaveDays,
+      leaveSummaryText,
       avgMins: daysClockedIn > 0 ? (minsSum / daysClockedIn) : null
     };
   });
@@ -1927,11 +2026,13 @@ function buildClockInPreviewMatrix() {
     dates,
     rows,
     dailyTotals,
+    dailyLeaves,
     totalDays: dates.length,
     employeesListed: rows.length,
     totalClockIns,
     totalOnTime,
-    totalLate
+    totalLate,
+    totalLeaveDays
   };
 }
 
@@ -1956,6 +2057,7 @@ function renderClockInReportPreview() {
   const kpiTotal = document.getElementById("clockInKpiTotal");
   const kpiOnTime = document.getElementById("clockInKpiOnTime");
   const kpiLate = document.getElementById("clockInKpiLate");
+  const kpiLeave = document.getElementById("clockInKpiLeave");
 
   if (!headEl || !bodyEl || !footEl) return;
 
@@ -1967,19 +2069,24 @@ function renderClockInReportPreview() {
     if (kpiTotal) kpiTotal.innerText = "0";
     if (kpiOnTime) kpiOnTime.innerText = "0";
     if (kpiLate) kpiLate.innerText = "0";
-    headEl.innerHTML = `<tr><th class="sticky-col-idx">#</th><th class="sticky-col-emp">Employee</th><th>Days</th></tr>`;
-    bodyEl.innerHTML = `<tr><td colspan="3" class="table-empty" style="color: var(--color-danger);">Start Date (${escapeHtml(matrix.startDate)}) cannot be after End Date (${escapeHtml(matrix.endDate)}).</td></tr>`;
+    if (kpiLeave) kpiLeave.innerText = "0";
+    headEl.innerHTML = `<tr><th class="sticky-col-idx">#</th><th class="sticky-col-emp">Employee</th><th>Days</th><th>Leave</th></tr>`;
+    bodyEl.innerHTML = `<tr><td colspan="4" class="table-empty" style="color: var(--color-danger);">Start Date (${escapeHtml(matrix.startDate)}) cannot be after End Date (${escapeHtml(matrix.endDate)}).</td></tr>`;
     footEl.innerHTML = "";
     return;
   }
 
   if (countBadge) {
-    countBadge.innerText = `${matrix.employeesListed} Employee${matrix.employeesListed === 1 ? "" : "s"} • ${matrix.totalClockIns} Clock-In${matrix.totalClockIns === 1 ? "" : "s"}`;
+    const leaveSuffix = matrix.totalLeaveDays > 0
+      ? ` • ${matrix.totalLeaveDays} Leave Day${matrix.totalLeaveDays === 1 ? "" : "s"}`
+      : "";
+    countBadge.innerText = `${matrix.employeesListed} Employee${matrix.employeesListed === 1 ? "" : "s"} • ${matrix.totalClockIns} Clock-In${matrix.totalClockIns === 1 ? "" : "s"}${leaveSuffix}`;
   }
   if (kpiEmp) kpiEmp.innerText = matrix.employeesListed;
   if (kpiTotal) kpiTotal.innerText = matrix.totalClockIns;
   if (kpiOnTime) kpiOnTime.innerText = matrix.totalOnTime;
   if (kpiLate) kpiLate.innerText = matrix.totalLate;
+  if (kpiLeave) kpiLeave.innerText = matrix.totalLeaveDays || 0;
 
   const empArrow = matrix.sortBy === "name_desc" ? "▼" : (matrix.sortBy === "name_asc" ? "▲" : "⇅");
   const dateArrow = matrix.sortBy === "date_desc" ? "←" : "→";
@@ -2000,12 +2107,13 @@ function renderClockInReportPreview() {
       </th>
       ${dateHeaders}
       <th>Days</th>
+      <th>Leave</th>
     </tr>
   `;
 
   // Build Body Rows
   if (matrix.rows.length === 0) {
-    bodyEl.innerHTML = `<tr><td colspan="${matrix.dates.length + 3}" class="table-empty">No employees or clock-in records found for the selected filter criteria.</td></tr>`;
+    bodyEl.innerHTML = `<tr><td colspan="${matrix.dates.length + 4}" class="table-empty">No employees or clock-in records found for the selected filter criteria.</td></tr>`;
   } else {
     bodyEl.innerHTML = matrix.rows.map((row, idx) => {
       const cellsHtml = matrix.dates.map(d => {
@@ -2013,11 +2121,23 @@ function renderClockInReportPreview() {
         if (!cell) {
           return `<td class="clockin-cell clockin-cell-empty" title="${escapeHtml(d.label)} • No clock-in recorded">--</td>`;
         }
+        if (!cell.hasClockIn && cell.leave) {
+          const lv = cell.leave;
+          const rangeText = lv.startDate === lv.endDate ? lv.startDate : `${lv.startDate} → ${lv.endDate}`;
+          const tooltip = `${d.label} | Approved Leave: ${lv.fullLabel} (${rangeText})`;
+          return `<td class="clockin-cell clockin-cell-leave" title="${escapeHtml(tooltip)}"><div class="clockin-leave-tag">🌴 Leave</div><div class="clockin-leave-sub">${escapeHtml(lv.shortType)} (${escapeHtml(lv.code)})</div></td>`;
+        }
         const statusLabel = cell.isLate ? formatLateDuration(cell.lateMins) : "On Time";
-        const tooltip = `${d.label} | Actual: ${cell.rawTime} | Floor: ${cell.floorTime} | ${statusLabel}`;
+        const lvTooltip = cell.leave ? ` | Approved Leave: ${cell.leave.fullLabel}` : "";
+        const tooltip = `${d.label} | Actual: ${cell.rawTime} | Floor: ${cell.floorTime} | ${statusLabel}${lvTooltip}`;
         const cellClass = cell.isLate ? "clockin-cell clockin-cell-late" : "clockin-cell clockin-cell-ontime";
-        return `<td class="${cellClass}" title="${escapeHtml(tooltip)}">${escapeHtml(cell.displayTime)}</td>`;
+        const lvInline = cell.leave ? `<div class="clockin-leave-inline">${escapeHtml(cell.leave.shortType)} Leave</div>` : "";
+        return `<td class="${cellClass}" title="${escapeHtml(tooltip)}">${escapeHtml(cell.displayTime)}${lvInline}</td>`;
       }).join("");
+
+      const leaveSummaryCell = row.leaveDays > 0
+        ? `<td class="clockin-cell-leave-summary" title="${row.leaveDays} Approved Leave Day(s): ${escapeHtml(row.leaveSummaryText)}">${escapeHtml(row.leaveSummaryText)}</td>`
+        : `<td class="clockin-cell clockin-cell-empty">--</td>`;
 
       return `
         <tr>
@@ -2028,21 +2148,29 @@ function renderClockInReportPreview() {
           </td>
           ${cellsHtml}
           <td class="clockin-cell-days">${row.daysClockedIn} / ${matrix.totalDays}</td>
+          ${leaveSummaryCell}
         </tr>
       `;
     }).join("");
   }
 
-  // Build Footer Row (Daily Clock-In Totals)
-  const footerDateTotals = matrix.dates.map(d => `
-    <td title="Total clock-ins on ${escapeHtml(d.label)}">${matrix.dailyTotals[d.iso] || 0}</td>
-  `).join("");
+  // Build Footer Row (Daily Clock-In Totals + Daily Leave Counts)
+  const footerDateTotals = matrix.dates.map(d => {
+    const ci = matrix.dailyTotals[d.iso] || 0;
+    const lv = (matrix.dailyLeaves && matrix.dailyLeaves[d.iso]) ? matrix.dailyLeaves[d.iso] : 0;
+    const lvSub = lv > 0 ? `<div class="clockin-footer-leave-sub">${lv} LV</div>` : "";
+    const tip = lv > 0
+      ? `${d.label}: ${ci} Clock-In(s), ${lv} Approved Leave(s)`
+      : `Total clock-ins on ${d.label}`;
+    return `<td title="${escapeHtml(tip)}">${ci}${lvSub}</td>`;
+  }).join("");
 
   footEl.innerHTML = `
     <tr>
       <td colspan="2" class="sticky-footer-label">Daily Clock-In Totals</td>
       ${footerDateTotals}
       <td title="Grand Total Clock-Ins">${matrix.totalClockIns}</td>
+      <td title="Total Approved Leave Days">${matrix.totalLeaveDays || 0} LV</td>
     </tr>
   `;
 }

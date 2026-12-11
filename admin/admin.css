@@ -1105,3 +1105,60 @@
   background: rgba(30, 41, 59, 0.45);
   white-space: nowrap;
 }
+
+/* Approved Leave Display in Clock-In Report Matrix */
+.clockin-legend-pill.leave {
+  background: rgba(168, 85, 247, 0.16);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.4);
+}
+
+.clockin-legend-pill.leave .legend-dot {
+  background: #a855f7;
+}
+
+.clockin-cell-leave {
+  background: rgba(168, 85, 247, 0.16);
+  color: #d8b4fe;
+  font-family: var(--font-body);
+  line-height: 1.2;
+}
+
+.clockin-leave-tag {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #e9d5ff;
+}
+
+.clockin-leave-sub {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #c084fc;
+  white-space: nowrap;
+}
+
+.clockin-leave-inline {
+  font-family: var(--font-body);
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #d8b4fe;
+  margin-top: 2px;
+}
+
+.clockin-cell-leave-summary {
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #d8b4fe;
+  background: rgba(168, 85, 247, 0.12);
+  white-space: nowrap;
+}
+
+.clockin-footer-leave-sub {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #d8b4fe;
+  margin-top: 2px;
+}

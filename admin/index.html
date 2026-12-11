@@ -603,11 +603,16 @@
               <span class="clockin-mini-kpi-label">Late (&gt; 08:00)</span>
               <strong id="clockInKpiLate" style="color: var(--color-danger);">0</strong>
             </div>
+            <div class="clockin-mini-kpi">
+              <span class="clockin-mini-kpi-label">Leave Days</span>
+              <strong id="clockInKpiLeave" style="color: var(--mms-purple);">0</strong>
+            </div>
           </div>
 
           <div class="clockin-legend">
             <span class="clockin-legend-pill ontime"><span class="legend-dot"></span> On Time (&le; 08:00)</span>
             <span class="clockin-legend-pill late"><span class="legend-dot"></span> Late (&gt; 08:00)</span>
+            <span class="clockin-legend-pill leave"><span class="legend-dot"></span> Approved Leave (Type)</span>
             <span class="clockin-legend-pill empty">-- No Clock-In</span>
           </div>
         </div>
@@ -620,11 +625,12 @@
                 <th class="sticky-col-idx">#</th>
                 <th class="sticky-col-emp">Employee</th>
                 <th>Days</th>
+                <th>Leave</th>
               </tr>
             </thead>
             <tbody id="clockInPreviewBody">
               <tr>
-                <td colspan="3" class="table-empty">Select a date range to preview employee clock-in times...</td>
+                <td colspan="4" class="table-empty">Select a date range to preview employee clock-in times...</td>
               </tr>
             </tbody>
             <tfoot id="clockInPreviewFoot"></tfoot>
